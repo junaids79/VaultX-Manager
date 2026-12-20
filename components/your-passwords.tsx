@@ -8,7 +8,7 @@ import PasswordInput from "@/components/password-input"
 import CopyButton from "@/components/copy-button"
 import { useVault } from "@/context/vault-context"
 import type { PasswordEntry } from "@/lib/types"
-import Link from "next/link"
+import { passwordSchema, websiteSchema } from "@/lib/entry-schemas"
 import { Eye, EyeOff, Pencil, Search, Trash2, X } from "lucide-react"
 import toast from "react-hot-toast"
 import { cn } from "@/lib/utils"
@@ -18,7 +18,7 @@ function PasswordReveal({ password }: { password: string }) {
 
   return (
     <div className="flex items-center gap-1">
-      <span className="text-sm text-muted-foreground font-mono">
+      <span className="break-all text-sm text-muted-foreground font-mono">
         {visible ? password : "********"}
       </span>
       <Button
@@ -45,10 +45,11 @@ function getInitial(url: string) {
 }
 
 export default function YourPasswords() {
-  const { passwords, allTags, updatePassword, deletePassword } = useVault()
-  const [filterTag, setFilterTag] = useState<string | null>(null)
+  const { passwords, allTags, updatePassword, deletePassword, busy } = useVault()
+  const [selectedTag, setFilterTag] = useState<string | null>(null)
+  const filterTag = selectedTag && allTags.includes(selectedTag) ? selectedTag : null
   const [searchQuery, setSearchQuery] = useState("")
-  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editing, setEditing] = useState<PasswordEntry | null>(null)
   const [editForm, setEditForm] = useState<PasswordEntry>({
     website: "",
     username: "",
@@ -66,13 +67,15 @@ export default function YourPasswords() {
     return matchesTag && matchesSearch
   })
 
-  const startEdit = (entry: PasswordEntry, index: number) => {
-    setEditingIndex(index)
+  const startEdit = (entry: PasswordEntry) => {
+    setEditing(entry)
+    setEditTagInput("")
     setEditForm({ ...entry, tags: entry.tags ?? [] })
   }
 
   const cancelEdit = () => {
-    setEditingIndex(null)
+    setEditing(null)
+    setEditForm({ website: "", username: "", password: "", tags: [] })
     setEditTagInput("")
   }
 
@@ -88,8 +91,13 @@ export default function YourPasswords() {
   }
 
   const saveEdit = async (index: number) => {
+    const result = passwordSchema.safeParse(editForm)
+    if (!result.success) {
+      toast.error(result.error.issues[0].message)
+      return
+    }
     try {
-      await updatePassword(index, editForm)
+      await updatePassword(index, result.data)
       toast.success("Password Updated!")
       cancelEdit()
     } catch {
@@ -155,12 +163,12 @@ export default function YourPasswords() {
         {filtered.length === 0 && (
           <p className="text-sm text-muted-foreground">No passwords found</p>
         )}
-        {filtered.map((entry, index) => {
+        {filtered.map((entry) => {
           const realIndex = passwords.indexOf(entry)
           return (
-            <Card key={`${entry.website}-${index}`} className="transition-shadow hover:shadow-md">
+            <Card key={`${entry.website}-${entry.username}-${realIndex}`} className="transition-shadow hover:shadow-md">
               <CardContent className="flex items-start justify-between gap-3 p-4">
-                {editingIndex === realIndex ? (
+                {editing === entry ? (
                   <div className="flex flex-1 flex-col gap-2">
                     <Input
                       placeholder="Website URL"
@@ -209,7 +217,7 @@ export default function YourPasswords() {
                       </div>
                     )}
                     <div className="flex gap-2">
-                      <Button size="sm" onClick={() => saveEdit(realIndex)}>
+                      <Button size="sm" disabled={busy} onClick={() => saveEdit(realIndex)}>
                         Save
                       </Button>
                       <Button size="sm" variant="outline" onClick={cancelEdit}>
@@ -219,18 +227,21 @@ export default function YourPasswords() {
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-start gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
                       <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
                         {getInitial(entry.website)}
                       </div>
-                      <div className="space-y-1">
-                        <Link
-                          href={entry.website}
-                          target="_blank"
-                          className="font-semibold text-foreground underline-offset-4 hover:underline"
-                        >
-                          {entry.website}
-                        </Link>
+                      <div className="min-w-0 space-y-1 break-words">
+                        {websiteSchema.safeParse(entry.website).success ? (
+                          <a
+                            href={entry.website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="break-all font-semibold text-foreground underline-offset-4 hover:underline"
+                          >
+                            {entry.website}
+                          </a>
+                        ) : <span className="break-all font-semibold">{entry.website}</span>}
                         <p className="text-sm text-muted-foreground">{entry.username}</p>
                         <PasswordReveal password={entry.password} />
                         {entry.tags?.length > 0 && (
@@ -249,13 +260,15 @@ export default function YourPasswords() {
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <CopyButton value={entry.password} label="Password copied!" />
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => startEdit(entry, realIndex)}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit password" disabled={busy} onClick={() => startEdit(entry)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-destructive hover:text-destructive"
+                        disabled={busy}
+                        aria-label="Delete password"
                         onClick={() => handleDelete(realIndex)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />

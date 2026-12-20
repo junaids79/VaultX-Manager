@@ -2,7 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
-import { z } from "zod"
+import { cardSchema as formSchema } from "@/lib/entry-schemas"
+import type { z } from "zod"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,22 +20,6 @@ import { Input } from "@/components/ui/input"
 import { useVault } from "@/context/vault-context"
 import toast from "react-hot-toast"
 
-const formSchema = z.object({
-  cardNumber: z
-    .string()
-    .min(16, { message: "Card number must be at least 16 digits." })
-    .max(19, { message: "Card number cannot exceed 19 digits." })
-    .regex(/^\d+$/, { message: "Card number must contain only digits." }),
-  expiryDate: z
-    .string()
-    .regex(/^(0[1-9]|1[0-2])\/\d{2}$/, {
-      message: "Expiry date must be in MM/YY format.",
-    }),
-  cvv: z
-    .string()
-    .regex(/^\d{3,4}$/, { message: "CVV must be 3 or 4 digits." }),
-})
-
 // Groups raw digits into "xxxx xxxx xxxx xxxx" for display only
 function formatCardNumber(digits: string) {
   return digits
@@ -45,24 +30,20 @@ function formatCardNumber(digits: string) {
 }
 
 export default function AddCard() {
-  const { addCard } = useVault()
+  const { addCard, busy } = useVault()
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      cardNumber: "",
-      expiryDate: "",
+      cardNo: "",
+      expiry: "",
       cvv: "",
     },
   })
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     try {
-      await addCard({
-        cardNo: values.cardNumber,
-        expiry: values.expiryDate,
-        cvv: parseInt(values.cvv, 10),
-      })
+      await addCard(values)
       toast.success("Card Added!")
       form.reset()
     } catch {
@@ -82,12 +63,13 @@ export default function AddCard() {
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <FormField
               control={form.control}
-              name="cardNumber"
+              name="cardNo"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Card Number</FormLabel>
                   <FormControl>
                     <Input
+                      {...field}
                       placeholder="xxxx xxxx xxxx xxxx"
                       inputMode="numeric"
                       value={formatCardNumber(field.value)}
@@ -97,7 +79,7 @@ export default function AddCard() {
                           .slice(0, 19)
                         field.onChange(rawDigits)
                       }}
-                      maxLength={19} 
+                      maxLength={23}
                       className="tracking-widest"
                     />
                   </FormControl>
@@ -109,7 +91,7 @@ export default function AddCard() {
 
             <FormField
               control={form.control}
-              name="expiryDate"
+              name="expiry"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Expiry Date</FormLabel>
@@ -129,7 +111,7 @@ export default function AddCard() {
                 <FormItem>
                   <FormLabel>CVV</FormLabel>
                   <FormControl>
-                    <PasswordInput placeholder="Your Card CVV" {...field} />
+                    <PasswordInput inputMode="numeric" maxLength={4} placeholder="Your Card CVV" {...field} />
                   </FormControl>
                   <FormDescription>3-digit or 4-digit CVV.</FormDescription>
                   <FormMessage />
@@ -137,7 +119,7 @@ export default function AddCard() {
               )}
             />
 
-            <Button type="submit">Submit</Button>
+            <Button type="submit" disabled={busy || form.formState.isSubmitting}>Save card</Button>
           </form>
         </Form>
       </CardContent>

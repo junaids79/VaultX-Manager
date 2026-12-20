@@ -6,6 +6,8 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import PasswordInput from "@/components/password-input"
 import CopyButton from "@/components/copy-button"
+import { cardSchema } from "@/lib/entry-schemas"
+import type { CardEntry } from "@/lib/types"
 import { useVault } from "@/context/vault-context"
 import toast from "react-hot-toast"
 import { CreditCard, Eye, EyeOff, Search, Trash2 } from "lucide-react"
@@ -15,7 +17,7 @@ function MaskedValue({ value, masked = true }: { value: string; masked?: boolean
   const show = !masked || visible
 
   return (
-    <div className="flex items-center gap-1">
+    <span className="inline-flex items-center gap-1">
       <span className="font-mono text-sm">{show ? value : "****"}</span>
       {masked && (
         <Button
@@ -29,14 +31,14 @@ function MaskedValue({ value, masked = true }: { value: string; masked?: boolean
           {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
         </Button>
       )}
-    </div>
+    </span>
   )
 }
 
 export default function YourCards() {
-  const { cards, updateCard, deleteCard } = useVault()
+  const { cards, updateCard, deleteCard, busy } = useVault()
   const [searchQuery, setSearchQuery] = useState("")
-  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editing, setEditing] = useState<CardEntry | null>(null)
   const [editForm, setEditForm] = useState({ cardNo: "", expiry: "", cvv: "" })
 
   const filtered = cards.filter((card) => {
@@ -48,33 +50,25 @@ export default function YourCards() {
     )
   })
 
-  const startEdit = (card: (typeof cards)[0], index: number) => {
-    setEditingIndex(index)
-    setEditForm({
-      cardNo: card.cardNo,
-      expiry: card.expiry,
-      cvv: String(card.cvv),
-    })
+  const startEdit = (card: CardEntry) => {
+    setEditing(card)
+    setEditForm({ ...card })
   }
 
   const cancelEdit = () => {
-    setEditingIndex(null)
+    setEditing(null)
     setEditForm({ cardNo: "", expiry: "", cvv: "" })
   }
 
   const saveEdit = async (index: number) => {
-    const cvv = parseInt(editForm.cvv, 10)
-    if (!editForm.cardNo || !editForm.expiry || Number.isNaN(cvv)) {
-      toast.error("Please fill in all fields correctly")
+    const result = cardSchema.safeParse({ ...editForm, cardNo: editForm.cardNo.replace(/\s/g, "") })
+    if (!result.success) {
+      toast.error(result.error.issues[0].message)
       return
     }
 
     try {
-      await updateCard(index, {
-        cardNo: editForm.cardNo,
-        expiry: editForm.expiry,
-        cvv,
-      })
+      await updateCard(index, result.data)
       toast.success("Card Updated!")
       cancelEdit()
     } catch {
@@ -108,12 +102,12 @@ export default function YourCards() {
         {filtered.length === 0 && (
           <p className="text-sm text-muted-foreground">No cards found</p>
         )}
-        {filtered.map((card, index) => {
+        {filtered.map((card) => {
           const realIndex = cards.indexOf(card)
           return (
-            <Card key={card.cardNo || index} className="transition-shadow hover:shadow-md">
+            <Card key={`${card.cardNo}-${realIndex}`} className="transition-shadow hover:shadow-md">
               <CardContent className="flex items-center justify-between gap-3 p-4">
-                {editingIndex === realIndex ? (
+                {editing === card ? (
                   <div className="flex flex-1 flex-col gap-2">
                     <Input
                       placeholder="Card Number"
@@ -131,7 +125,7 @@ export default function YourCards() {
                       onChange={(e) => setEditForm({ ...editForm, cvv: e.target.value })}
                     />
                     <div className="flex gap-2">
-                      <Button size="sm" onClick={() => saveEdit(realIndex)}>
+                      <Button size="sm" disabled={busy} onClick={() => saveEdit(realIndex)}>
                         Save
                       </Button>
                       <Button size="sm" variant="outline" onClick={cancelEdit}>
@@ -151,19 +145,21 @@ export default function YourCards() {
                         </p>
                         <p className="text-sm text-muted-foreground">{card.expiry}</p>
                         <p className="text-sm text-muted-foreground">
-                          CVV: <MaskedValue value={String(card.cvv)} masked />
+                          CVV: <MaskedValue value={card.cvv} />
                         </p>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <CopyButton value={card.cardNo} label="Card number copied!" />
-                      <Button variant="outline" size="sm" onClick={() => startEdit(card, realIndex)}>
+                      <Button variant="outline" size="sm" disabled={busy} onClick={() => startEdit(card)}>
                         Edit
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-destructive hover:text-destructive"
+                        disabled={busy}
+                        aria-label="Delete card"
                         onClick={() => handleDelete(realIndex)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />

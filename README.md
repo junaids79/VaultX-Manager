@@ -15,49 +15,36 @@ VaultX is a password and card management application built using **Next.js**, **
 - **State Management**: React Context / useState
 - **Database**: Clerk Private Metadata
 
-## 📂 Folder Structure
-```
-root
-│── components
-│   ├── add-card.tsx
-│   ├── add-password.tsx
-│   ├── your-cards.tsx
-│   ├── your-passwords.tsx
-│── pages
-│   ├── index.tsx (Home Page)
-│── styles
-│   ├── globals.css
-│── public
-│── README.md
-│── package.json
-```
+## Changing your master password
+
+Sign in to the account that owns your vault, then unlock it with your current master password. If your vault is already open, keep it open. Choose **Change master password**, enter the new password twice, and select **Save new master password**. Wait for confirmation, then lock the vault and check that you can unlock it with the new password.
+
+VaultX derives a new key in your browser with a fresh salt and saves both encrypted collections together. This leaves your Clerk sign-in unchanged. An existing locked vault requires the current master password. Keep both passwords until you have verified the change, especially if your connection drops during a save.
 
 ## 🛠 Installation & Setup
 
-### 1️⃣ Clone the Repository
-```bash
-git clone https://github.com/your-username/mypasswords.git
-cd mypasswords
-```
-
-### 2️⃣ Install Dependencies
+### 1️⃣ Install Dependencies
 ```bash
 npm install
 ```
 
-### 3️⃣ Set Up Environment Variables
+### 2️⃣ Set Up Environment Variables
 Create a `.env.local` file and add the required Clerk API keys:
 ```
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_publishable_key
 CLERK_SECRET_KEY=your_clerk_secret_key
 ```
 
-### 4️⃣ Run the Development Server
+### 3️⃣ Run the Development Server
 ```bash
 npm run dev
 ```
 
 Visit **http://localhost:3000** to see the app in action.
+
+## Testing
+
+Run `npm test` for vault regression tests. They use a simulated Clerk account with sample data and real Web Crypto operations. Run `npm run lint` and `npm run build` to check lint, types and the production build.
 
 ## 🚀 Deployment
 You can deploy this app on **Vercel** or **Netlify**.

@@ -93,7 +93,11 @@ export function serializeEncrypted(payload: EncryptedPayload): string {
 export function parseEncrypted(raw: string): EncryptedPayload | null {
   try {
     const parsed = JSON.parse(raw) as EncryptedPayload
-    if (parsed.v === 1 && parsed.iv && parsed.data) {
+    if (
+      parsed.v === 1 &&
+      typeof parsed.iv === "string" && atob(parsed.iv).length === IV_LENGTH &&
+      typeof parsed.data === "string" && atob(parsed.data).length > 16
+    ) {
       return parsed
     }
     return null
@@ -102,15 +106,9 @@ export function parseEncrypted(raw: string): EncryptedPayload | null {
   }
 }
 
-export async function verifyMasterPassword(
-  masterPassword: string,
-  saltBase64: string,
-  encryptedPayload: EncryptedPayload
-): Promise<boolean> {
+export function isVaultSalt(value: unknown): value is string {
   try {
-    const key = await deriveKey(masterPassword, saltBase64)
-    await decryptData(encryptedPayload, key)
-    return true
+    return typeof value === "string" && atob(value).length === SALT_LENGTH
   } catch {
     return false
   }

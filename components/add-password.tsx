@@ -3,7 +3,9 @@
 import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
-import { z } from "zod"
+import { passwordSchema as formSchema } from "@/lib/entry-schemas"
+import type { z } from "zod"
+import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -21,30 +23,10 @@ import { useVault } from "@/context/vault-context"
 import toast from "react-hot-toast"
 import { X } from "lucide-react"
 
-export const formSchema = z.object({
-  username: z
-    .string({ required_error: "Username is required" })
-    .min(3, { message: "Username must be at least 3 characters" })
-    .max(30, { message: "Username cannot exceed 30 characters" })
-    .regex(/^[a-zA-Z0-9_-]+$/, {
-      message: "Username can only contain letters, numbers, underscores, and dashes",
-    }),
-  website: z
-    .string({ required_error: "Website is required" })
-    .url({ message: "Please enter a valid URL" })
-    .startsWith("https://", { message: "URL must start with https://" })
-    .or(z.string().startsWith("http://", { message: "URL must start with http://" })),
-  password: z
-    .string({ required_error: "Password is required" })
-    .min(8, { message: "Password must be at least 8 characters" })
-    .max(100, { message: "Password cannot exceed 100 characters" }),
-  tags: z.array(z.string()).default([]),
-})
-
 export type UserFormData = z.infer<typeof formSchema>
 
 export default function AddPassword() {
-  const { addPassword, allTags } = useVault()
+  const { addPassword, allTags, busy } = useVault()
   const [tagInput, setTagInput] = useState("")
   const [selectedTags, setSelectedTags] = useState<string[]>([])
 
@@ -84,6 +66,7 @@ export default function AddPassword() {
       toast.success("Password Added!")
       form.reset()
       setSelectedTags([])
+      setTagInput("")
     } catch {
       toast.error("Failed to add password")
     }
@@ -141,9 +124,10 @@ export default function AddPassword() {
             />
 
             <div className="space-y-2">
-              <FormLabel>Tags</FormLabel>
+              <Label htmlFor="password-tag">Tags</Label>
               <div className="flex gap-2">
                 <Input
+                  id="password-tag"
                   placeholder="Add tag (e.g. Work)"
                   value={tagInput}
                   onChange={(e) => setTagInput(e.target.value)}
@@ -191,7 +175,7 @@ export default function AddPassword() {
               )}
             </div>
 
-            <Button type="submit">Submit</Button>
+            <Button type="submit" disabled={busy || form.formState.isSubmitting}>Save password</Button>
           </form>
         </Form>
       </CardContent>
