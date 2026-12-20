@@ -58,6 +58,7 @@ export default function PasswordGenerator({
   const [copied, setCopied] = useState(false)
 
   const regenerate = useCallback(() => {
+    setCopied(false)
     setGenerated(
       generatePassword({ length, uppercase, lowercase, numbers, symbols })
     )
@@ -70,10 +71,14 @@ export default function PasswordGenerator({
 
   const handleCopy = async () => {
     if (!generated) return
-    await navigator.clipboard.writeText(generated)
-    setCopied(true)
-    toast.success("Copied to clipboard")
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(generated)
+      setCopied(true)
+      toast.success("Copied to clipboard")
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.error("Failed to copy")
+    }
   }
 
   const content = (
@@ -145,6 +150,7 @@ export default function PasswordGenerator({
             <input
               type="checkbox"
               checked={checked}
+              disabled={checked && [uppercase, lowercase, numbers, symbols].filter(Boolean).length === 1}
               onChange={(e) => setter(e.target.checked)}
               className="rounded border-input"
             />

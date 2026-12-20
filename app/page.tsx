@@ -1,7 +1,7 @@
 import VaultContent from "@/components/vault-content"
 import { Metadata } from "next"
 import { currentUser } from "@clerk/nextjs/server"
-import { getVaultMetadata } from "@/actions/action"
+import { needsVaultSetup } from "@/lib/vault-data"
 import { SignInButton } from "@clerk/nextjs"
 import { Button } from "@/components/ui/button"
 import { Lock, ShieldCheck, KeyRound } from "lucide-react"
@@ -34,10 +34,8 @@ export default async function Home() {
     )
   }
 
-  const metadata = await getVaultMetadata(user.id)
-
   return (
-    <main className="flex min-h-screen flex-col items-center bg-background p-12">
+    <main className="flex min-h-screen flex-col items-center bg-background px-4 py-10 sm:px-8 lg:p-12">
       <div className="animate-in fade-in-0 slide-in-from-bottom-4 duration-700 mb-12 w-full max-w-5xl text-center">
         <div className="glass-card mx-auto mb-4 flex w-fit items-center gap-2 rounded-full px-4 py-1.5 text-sm text-muted-foreground">
           <Lock className="h-3.5 w-3.5 text-primary" />
@@ -66,7 +64,7 @@ export default async function Home() {
         </div>
       </div>
 
-      <VaultContent userId={user.id} metadata={metadata} />
+      <VaultContent key={user.id} userId={user.id} needsSetup={needsVaultSetup(user.privateMetadata)} />
     </main>
   )
 }

@@ -3,11 +3,8 @@ import { ThemeProvider } from "@/components/theme-provider"
 import "./globals.css";
 import Navbar from '@/components/Navbar'
 import { Toaster } from "react-hot-toast"
-import { Inter } from "next/font/google"
 import Footer from "@/components/footer"
 import { Analytics } from "@vercel/analytics/next"
-
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })
 
 export default function RootLayout({
   children,
@@ -17,7 +14,7 @@ export default function RootLayout({
   return (
     <ClerkProvider>
       <html lang="en" suppressHydrationWarning>
-        <body className={`${inter.variable} min-h-screen bg-background text-foreground antialiased font-sans`}>
+        <body className="min-h-screen bg-background text-foreground antialiased font-sans">
           <ThemeProvider
             attribute="class"
             defaultTheme="dark"

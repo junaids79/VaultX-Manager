@@ -1,7 +1,7 @@
 export interface CardEntry {
   cardNo: string
   expiry: string
-  cvv: number
+  cvv: string
 }
 
 export interface PasswordEntry {
@@ -11,10 +11,14 @@ export interface PasswordEntry {
   tags: string[]
 }
 
-export interface VaultMetadata {
-  vaultSalt?: string
-  encryptedPasswords?: string
-  encryptedCards?: string
+export interface EncryptedVault {
+  vaultSalt: string
+  encryptedPasswords: string
+  encryptedCards: string
+}
+
+export interface VaultMetadata extends Partial<EncryptedVault> {
+  revision: string
   legacyPasswords?: PasswordEntry[]
   legacyCards?: CardEntry[]
 }

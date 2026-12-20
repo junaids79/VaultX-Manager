@@ -20,7 +20,7 @@ const Navbar = () => {
   return (
    <nav className='sticky top-0 z-50 flex justify-between items-center px-6 h-16 text-foreground glass-card border-b'>
     <span className='font-bold text-xl gradient-text'>My-VaultX</span>
-       <span className='font-bold text-m gradient-text'>One Place for Every Key</span>
+       <span className='hidden font-bold gradient-text sm:inline'>One Place for Every Key</span>
 
     <div className='flex gap-2 justify-center items-center'>
         <DropdownMenu>

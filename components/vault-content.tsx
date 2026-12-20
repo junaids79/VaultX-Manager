@@ -1,7 +1,8 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
+import { useAuth } from "@clerk/nextjs"
 import AddCard from "@/components/add-card"
 import AddPassword from "@/components/add-password"
 import YourCards from "@/components/your-cards"
@@ -9,7 +10,6 @@ import YourPasswords from "@/components/your-passwords"
 import PasswordGenerator from "@/components/password-generator"
 import VaultUnlock from "@/components/vault-unlock"
 import { VaultProvider, useVault } from "@/context/vault-context"
-import type { VaultMetadata } from "@/lib/types"
 import { computeSecurityScore } from "@/lib/security-score"
 import { Button } from "@/components/ui/button"
 import { CreditCard, KeyRound, Lock, ShieldCheck } from "lucide-react"
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils"
 
 interface VaultContentProps {
   userId: string
-  metadata: VaultMetadata
+  needsSetup: boolean
 }
 
 function StatCard({
@@ -45,7 +45,8 @@ function StatCard({
 }
 
 function VaultDashboard() {
-  const { isUnlocked, needsSetup, lock, passwords, cards } = useVault()
+  const { isUnlocked, needsSetup, lock, passwords, busy, conflict } = useVault()
+  const [changing, setChanging] = useState(false)
 
   const security = useMemo(() => computeSecurityScore(passwords), [passwords])
 
@@ -57,33 +58,49 @@ function VaultDashboard() {
       : "text-red-500"
 
   if (!isUnlocked) {
-    return <VaultUnlock needsSetup={needsSetup} />
+    return <VaultUnlock key={String(needsSetup)} mode={needsSetup ? "setup" : "unlock"} />
   }
 
   return (
     <>
-      <div className="mb-6 flex w-full max-w-6xl items-center justify-between animate-in fade-in-0 slide-in-from-top-2 duration-500">
+      <div className="mb-6 flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 animate-in fade-in-0 slide-in-from-top-2 duration-500">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ShieldCheck className="h-4 w-4 text-primary" />
           Vault unlocked
         </div>
-        <Button variant="outline" size="sm" onClick={lock}>
-          <Lock className="mr-2 h-4 w-4" />
-          Lock Vault
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {!changing && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setChanging(true)}>
+              <KeyRound /> Change master password
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => { setChanging(false); lock() }}>
+            <Lock /> Lock Vault
+          </Button>
+        </div>
       </div>
+      {conflict && (
+        <p role="alert" className="mb-4 text-destructive">
+          Your vault changed elsewhere. Lock and unlock it to load the latest entries before saving.
+        </p>
+      )}
+      {changing && (
+        <VaultUnlock mode="change" onClose={() => setChanging(false)} />
+      )}
 
       <div className="mb-12 grid w-full max-w-6xl grid-cols-1 gap-4 sm:grid-cols-2 animate-in fade-in-0 slide-in-from-bottom-2 duration-500">
-        <StatCard icon={<KeyRound className="h-5 w-5" />} label={`${passwords.length} Saved`} value={String(passwords.length)} />
+        <StatCard icon={<KeyRound className="h-5 w-5" />} label="Saved passwords" value={String(passwords.length)} />
         <StatCard
           icon={<ShieldCheck className="h-5 w-5" />}
           label={
-            security.reusedCount > 0 || security.weakCount > 0
+            passwords.length === 0
+              ? "No passwords to check"
+              : security.reusedCount > 0 || security.weakCount > 0
               ? `${security.weakCount} weak, ${security.reusedCount} reused`
               : "All passwords look strong"
           }
-          value={`${security.score}/100`}
-          valueClassName={scoreColor}
+          value={passwords.length ? `${security.score}/100` : "—"}
+          valueClassName={passwords.length ? scoreColor : ""}
         />
       </div>
 
@@ -128,9 +145,11 @@ function VaultDashboard() {
   )
 }
 
-export default function VaultContent({ userId, metadata }: VaultContentProps) {
+export default function VaultContent({ userId, needsSetup }: VaultContentProps) {
+  const { userId: activeUserId } = useAuth()
+  if (activeUserId !== userId) return null
   return (
-    <VaultProvider userId={userId} metadata={metadata}>
+    <VaultProvider key={userId} userId={userId} needsSetup={needsSetup}>
       <VaultDashboard />
     </VaultProvider>
   )

@@ -1,6 +1,9 @@
-import { SignIn } from '@clerk/nextjs'
+import { SignIn } from "@clerk/nextjs"
 
 export default function Page() {
-  return <div className='flex justify-center items-center'>
-  <SignIn /></div> 
+  return (
+    <main className="flex min-h-[75vh] items-center justify-center px-4 py-8">
+      <SignIn fallbackRedirectUrl="/" />
+    </main>
+  )
 }

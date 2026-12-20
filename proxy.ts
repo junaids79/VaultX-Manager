@@ -3,7 +3,13 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server"
 const isProtectedRoute = createRouteMatcher(["/", "/dashboard(.*)", "/forum(.*)"])
 
 export default clerkMiddleware(async (auth, req) => {
-  if (isProtectedRoute(req)) await auth.protect()
+  if (!isProtectedRoute(req)) return
+  // On the first keyless visit Clerk needs to render a public page to initialize.
+  if (req.method === "GET" && !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+    await auth.protect({ unauthenticatedUrl: new URL("/sign-in", req.url).href })
+  } else {
+    await auth.protect()
+  }
 })
 
 export const config = {
