@@ -1,4 +1,4 @@
-import { saveRecoveryKey, saveVaultData } from "@/actions/action"
+import { createRecoveredVault, getVaultMetadata, saveRecoveryKey, saveVaultData } from "@/actions/action"
 import {
   decryptData, deriveKey, encryptData, generateSalt, parseEncrypted, serializeEncrypted,
   unwrapVaultKey, wrapVaultKey, type EncryptedPayload,
@@ -23,20 +23,43 @@ function withVaultLock<T>(write: () => Promise<T>) {
   return navigator.locks ? navigator.locks.request("vaultx-save", write) : write()
 }
 
-async function save(data: VaultData, key: CryptoKey, salt: string, revision: string): Promise<VaultSession> {
+async function encryptCollections(data: VaultData, key: CryptoKey, salt: string) {
   const [passwords, cards] = await Promise.all([
     encryptData(data.passwords, key),
     encryptData(data.cards, key),
   ])
-  const write = () => saveVaultData({
+  return {
     vaultSalt: salt,
     encryptedPasswords: serializeEncrypted(passwords),
     encryptedCards: serializeEncrypted(cards),
-  }, revision)
+  }
+}
+
+export async function importLegacyVault(userId: string, data: VaultData, password: string, revision: string) {
+  if (password.length < 8 || !data.passwords.length || !data.cards.length) throw new Error("Incomplete import")
+  const salt = generateSalt()
+  const key = await deriveKey(password, salt)
+  const encrypted = await encryptCollections(data, key, salt)
+  await withVaultLock(async () => {
+    const result = await createRecoveredVault(encrypted, revision)
+    if (result.conflict) throw new VaultConflict()
+    // Read back the separate copy and authenticate both collections before reporting success.
+    const saved = await getVaultMetadata(userId, "recovered")
+    if (saved.revision !== result.revision || saved.vaultSalt !== salt ||
+        saved.encryptedPasswords !== encrypted.encryptedPasswords ||
+        saved.encryptedCards !== encrypted.encryptedCards || !await openWithKey(saved, key)) {
+      throw new Error("Could not verify the imported entries")
+    }
+  })
+}
+
+async function save(data: VaultData, key: CryptoKey, salt: string, revision: string): Promise<VaultSession> {
+  const encrypted = await encryptCollections(data, key, salt)
+  const write = () => saveVaultData(encrypted, revision)
   // Serialize the read/check/write on the server across tabs of this browser.
   const result = await withVaultLock(write)
   if (result.conflict) throw new VaultConflict()
-  return { data, key, salt, revision: result.revision, encryptedPasswords: passwords }
+  return { data, key, salt, revision: result.revision, encryptedPasswords: parsePayload(encrypted.encryptedPasswords)! }
 }
 
 export function saveChanges(session: VaultSession, data: VaultData) {

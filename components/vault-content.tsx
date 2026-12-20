@@ -15,11 +15,14 @@ import { Button } from "@/components/ui/button"
 import { CreditCard, KeyRound, Lock, ShieldCheck, LifeBuoy } from "lucide-react"
 import RecoverySetup from "@/components/recovery-setup"
 import { cn } from "@/lib/utils"
+import type { VaultSlot } from "@/lib/types"
 
 interface VaultContentProps {
   userId: string
   needsSetup: boolean
   hasRecovery?: boolean
+  slot?: VaultSlot
+  canImport?: boolean
 }
 
 function StatCard({
@@ -46,7 +49,7 @@ function StatCard({
   )
 }
 
-function VaultDashboard() {
+function VaultDashboard({ canImport }: { canImport?: boolean }) {
   const { isUnlocked, needsSetup, hasRecovery, lock, passwords, busy, conflict } = useVault()
   const [panel, setPanel] = useState<"change" | "recovery" | null>(null)
 
@@ -60,7 +63,7 @@ function VaultDashboard() {
       : "text-red-500"
 
   if (!isUnlocked) {
-    return <VaultUnlock key={String(needsSetup)} mode={needsSetup ? "setup" : "unlock"} />
+    return <VaultUnlock key={String(needsSetup)} mode={needsSetup ? "setup" : "unlock"} canImport={canImport} />
   }
 
   return (
@@ -151,12 +154,12 @@ function VaultDashboard() {
   )
 }
 
-export default function VaultContent({ userId, needsSetup, hasRecovery }: VaultContentProps) {
+export default function VaultContent({ userId, slot = "original", needsSetup, hasRecovery, canImport }: VaultContentProps) {
   const { userId: activeUserId } = useAuth()
   if (activeUserId !== userId) return null
   return (
-    <VaultProvider key={userId} userId={userId} needsSetup={needsSetup} hasRecovery={hasRecovery}>
-      <VaultDashboard />
+    <VaultProvider key={userId + slot} userId={userId} slot={slot} needsSetup={needsSetup} hasRecovery={hasRecovery}>
+      <VaultDashboard canImport={canImport} />
     </VaultProvider>
   )
 }

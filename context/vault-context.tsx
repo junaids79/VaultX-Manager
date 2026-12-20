@@ -6,7 +6,7 @@ import {
   enrollRecovery, matchesMasterPassword, openVault, recoverVault, saveChanges, setMasterPassword,
   VaultConflict, type VaultSession,
 } from "@/lib/vault-session"
-import type { CardEntry, PasswordEntry, VaultData } from "@/lib/types"
+import type { CardEntry, PasswordEntry, VaultData, VaultSlot } from "@/lib/types"
 
 interface VaultContextValue extends VaultData {
   isUnlocked: boolean
@@ -44,12 +44,13 @@ function replaceEntry<T>(entries: T[], index: number, entry?: T) {
 
 interface VaultProviderProps {
   userId: string
+  slot?: VaultSlot
   needsSetup: boolean
   hasRecovery?: boolean
   children: ReactNode
 }
 
-export function VaultProvider({ userId, needsSetup: initialSetup, hasRecovery: initialRecovery = false, children }: VaultProviderProps) {
+export function VaultProvider({ userId, slot = "original", needsSetup: initialSetup, hasRecovery: initialRecovery = false, children }: VaultProviderProps) {
   const [session, setSession] = useState<VaultSession | null>(null)
   const [needsSetup, setNeedsSetup] = useState(initialSetup)
   const [hasRecovery, setHasRecovery] = useState(initialRecovery)
@@ -85,7 +86,7 @@ export function VaultProvider({ userId, needsSetup: initialSetup, hasRecovery: i
 
   function unlock(password: string) {
     return run(async () => {
-      const meta = await getVaultMetadata(userId)
+      const meta = await getVaultMetadata(userId, slot)
       setHasRecovery(Boolean(meta.wrappedVaultKey))
       if (!meta.vaultSalt) {
         setNeedsSetup(true)
@@ -97,7 +98,8 @@ export function VaultProvider({ userId, needsSetup: initialSetup, hasRecovery: i
 
   async function setupVault(password: string) {
     await run(async () => {
-      const meta = await getVaultMetadata(userId)
+      if (slot !== "original") throw new VaultConflict()
+      const meta = await getVaultMetadata(userId, slot)
       if (meta.vaultSalt || meta.encryptedPasswords || meta.encryptedCards) {
         setNeedsSetup(false)
         throw new VaultConflict()
@@ -130,7 +132,7 @@ export function VaultProvider({ userId, needsSetup: initialSetup, hasRecovery: i
 
   function resetMasterPassword(code: string, password: string) {
     return run(async () => {
-      const next = await recoverVault(await getVaultMetadata(userId), code, password)
+      const next = await recoverVault(await getVaultMetadata(userId, slot), code, password)
       if (next) setHasRecovery(false)
       return next
     })

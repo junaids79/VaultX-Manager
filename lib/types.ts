@@ -17,6 +17,8 @@ export interface EncryptedVault {
   encryptedCards: string
 }
 
+export type VaultSlot = "original" | "recovered"
+
 export interface VaultMetadata extends Partial<EncryptedVault> {
   revision: string
   wrappedVaultKey?: string

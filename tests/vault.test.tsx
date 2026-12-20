@@ -1,14 +1,16 @@
 import { webcrypto } from "node:crypto"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { getVaultMetadata, saveRecoveryKey, saveVaultData } from "@/actions/action"
+import { createRecoveredVault, getVaultMetadata, saveRecoveryKey, saveVaultData } from "@/actions/action"
 import VaultContent from "@/components/vault-content"
+import LegacyImport from "@/components/legacy-import"
+import { parseLegacyCopy } from "@/lib/vault-data"
 import { deriveKey, encryptData, generateRecoveryCode, generateSalt, serializeEncrypted } from "@/lib/crypto"
 import {
   enrollRecovery, openVault, recoverVault, RecoveryUnavailable, saveChanges,
   VaultCollectionMismatch, VaultConflict,
 } from "@/lib/vault-session"
-import type { EncryptedVault } from "@/lib/types"
+import type { EncryptedVault, VaultSlot } from "@/lib/types"
 
 const owner = "user_fixture"
 const mock = vi.hoisted(() => ({
@@ -35,10 +37,15 @@ beforeEach(() => {
   mock.user.mockImplementation(async () => ({ id: owner, privateMetadata: metadata }))
   mock.update.mockImplementation(async (id, { privateMetadata }) => {
     expect(id).toBe(owner)
-    for (const [key, value] of Object.entries(privateMetadata)) {
-      if (value === null) delete metadata[key]
-      else metadata[key] = value
+    function merge(target: Record<string, unknown>, changes: Record<string, unknown>) {
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null) delete target[key]
+        else if (key === "recoveredVault" && target[key]) {
+          merge(target[key] as Record<string, unknown>, value as Record<string, unknown>)
+        } else target[key] = value
+      }
     }
+    merge(metadata, privateMetadata)
     return { id, privateMetadata: metadata }
   })
 })
@@ -392,4 +399,98 @@ test("changing a known master password retires recovery without removing entries
   click("Lock Vault")
   await unlock(second)
   expect(screen.getByText(login.username)).toBeDefined()
+})
+
+async function legacyFixture() {
+  const salt = generateSalt()
+  const key = await deriveKey(first, salt)
+  metadata.vaultSalt = salt
+  metadata.encryptedPasswords = serializeEncrypted(await encryptData([{ ...login, username: "original" }], key))
+  metadata.encryptedCards = serializeEncrypted(await encryptData([], key))
+  metadata.wrappedVaultKey = btoa("x".repeat(40))
+  return {
+    ...metadata,
+    passwords: [{ ...login, tags: undefined }],
+    cards: [{ ...card, cvv: 123 }],
+  }
+}
+
+test("private paste verifies the source, saves only encrypted entries and keeps both vaults usable", async () => {
+  const copy = await legacyFixture()
+  const original = { ...metadata }
+  const source = await getVaultMetadata(owner)
+  const view = render(<LegacyImport userId={owner} />)
+  const paste = (value: unknown) => fireEvent.paste(screen.getByLabelText("Private metadata"), {
+    clipboardData: { getData: () => JSON.stringify(value) },
+  })
+  paste({ ...copy, vaultSalt: generateSalt() })
+  await screen.findByText(/incomplete or doesn’t match/)
+  expect(mock.update).not.toHaveBeenCalled()
+  paste(copy)
+  await screen.findByText("1 password and 1 card")
+  expect(document.body.textContent).not.toContain(login.password)
+  expect(document.body.textContent).not.toContain(card.cardNo)
+  newPassword(second, first)
+  click("Create recovered vault")
+  expect(screen.getByText("Passwords do not match.")).toBeDefined()
+  expect(mock.update).not.toHaveBeenCalled()
+  newPassword(second)
+  click("Create recovered vault")
+  await screen.findByText("Recovered vault verified")
+  expect(mock.update).toHaveBeenCalledTimes(1)
+  expect(Object.keys(mock.update.mock.calls[0][1].privateMetadata)).toEqual(["recoveredVault"])
+  expect(metadata).toMatchObject(original)
+  const recovered = await getVaultMetadata(owner, "recovered")
+  expect(recovered.vaultSalt).not.toBe(source.vaultSalt)
+  expect(await openVault(recovered, first)).toBeNull()
+  expect(await openVault(source, second)).toBeNull()
+  expect((await openVault(recovered, second))?.data).toEqual({
+    passwords: [{ ...login, tags: [] }], cards: [{ ...card, cvv: "123" }],
+  })
+  const stored = metadata.recoveredVault as EncryptedVault
+  expect(await createRecoveredVault(stored, source.revision)).toEqual({ conflict: true })
+  view.rerender(<VaultContent userId={owner} slot="recovered" needsSetup={false} />)
+  await unlock(second)
+  expect(screen.getByText(login.username)).toBeDefined()
+  click("Change master password")
+  newPassword("replacement fixture password")
+  click("Save new master password")
+  await screen.findByRole("button", { name: "Change master password" })
+  click("Lock Vault")
+  await unlock("replacement fixture password")
+  expect(screen.getByText(card.expiry)).toBeDefined()
+  const rotated = await openVault(await getVaultMetadata(owner, "recovered"), "replacement fixture password")
+  if (!rotated) throw new Error("Missing recovered session")
+  const code = generateRecoveryCode()
+  await enrollRecovery(rotated, "replacement fixture password", code)
+  await recoverVault(await getVaultMetadata(owner, "recovered"), code, second)
+  expect((await getVaultMetadata(owner, "recovered")).wrappedVaultKey).toBeUndefined()
+  expect(await getVaultMetadata(owner)).toEqual(source)
+  expect(metadata).toMatchObject(original)
+  view.rerender(<VaultContent userId={owner} slot="original" needsSetup={false} />)
+  expect(screen.queryByText(login.username)).toBeNull()
+  await unlock(first)
+  expect(screen.getByText("original")).toBeDefined()
+  for (const secret of [card.cardNo, login.password, login.username, second, code]) {
+    expect(JSON.stringify(mock.update.mock.calls)).not.toContain(secret)
+  }
+})
+
+test("missing, malformed, stale and mismatched copies never initialize or replace a vault", async () => {
+  const copy = await legacyFixture()
+  const source = await getVaultMetadata(owner)
+  for (const invalid of [{}, { ...copy, passwords: [] }, { ...copy, cards: [] },
+    { ...copy, encryptedCards: "wrong" }, { ...copy, encryptedPasswords: "wrong" },
+    { ...copy, cards: [{ cardNo: Number.MAX_SAFE_INTEGER + 1, cvv: 123 }] }]) {
+    expect(parseLegacyCopy(JSON.stringify(invalid), source)).toBeNull()
+  }
+  await expect(getVaultMetadata(owner, "recovered")).rejects.toThrow("incomplete")
+  await expect(getVaultMetadata(owner, "other" as VaultSlot)).rejects.toThrow("selection")
+  const candidate = { ...source, vaultSalt: generateSalt() } as EncryptedVault
+  mock.user.mockResolvedValueOnce({ id: "another", privateMetadata: metadata })
+  expect(await createRecoveredVault(candidate, source.revision)).toEqual({ conflict: true })
+  await expect(createRecoveredVault(source as EncryptedVault, source.revision)).rejects.toThrow("new vault salt")
+  metadata.vaultSalt = generateSalt()
+  expect(await createRecoveredVault(candidate, source.revision)).toEqual({ conflict: true })
+  expect(mock.update).not.toHaveBeenCalled()
 })
