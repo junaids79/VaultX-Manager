@@ -44,10 +44,9 @@ const modes = {
 interface VaultUnlockProps {
   mode: keyof typeof modes
   onClose?: () => void
-  canImport?: boolean
 }
 
-export default function VaultUnlock({ mode: initialMode, onClose, canImport }: VaultUnlockProps) {
+export default function VaultUnlock({ mode: initialMode, onClose }: VaultUnlockProps) {
   const { unlock, setupVault, changeMasterPassword, resetMasterPassword, hasRecovery, busy, conflict } = useVault()
   const [recovering, setRecovering] = useState(false)
   const mode = recovering ? "recover" : initialMode
@@ -130,11 +129,6 @@ export default function VaultUnlock({ mode: initialMode, onClose, canImport }: V
               If every copy is locked, you need the original master password. Email and Google sign-in can’t decrypt your entries.
             </p>
             <p>After unlocking, choose <strong>Set up recovery key</strong> for future resets.</p>
-            {canImport && (
-              <a className="block rounded-lg border p-3 text-center font-medium hover:bg-accent" href="?vault=import">
-                Import older entries into a separate vault
-              </a>
-            )}
             <Button type="button" className="w-full" onClick={switchMode}>Back to unlock</Button>
           </div>
         ) : (

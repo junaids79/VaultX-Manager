@@ -31,14 +31,6 @@ The browser uses Web Crypto AES-KW to wrap the vault encryption key. Clerk store
 
 If you have no active recovery key, use **Change master password** in an unlocked session. If every session is locked, Google or email sign-in alone cannot restore encrypted entries. The recovery screen does not erase or replace a locked vault.
 
-## Importing separate older records
-
-If you have a matching private metadata export from an earlier VaultX installation, open `/?vault=import` while signed in. This option only works when the export still contains both independent legacy arrays and the encrypted snapshot matches the original vault. It cannot decrypt a locked vault.
-
-Paste the full JSON into **Private metadata** on a trusted device. Check the counts, clear your clipboard and clipboard history, and choose a new master password. Only the freshly encrypted collections, new salt and source revision are sent to the save action. Keep the source until you verify your entries.
-
-After import the recovered vault opens by default. Select **Original vault** to return to the old encrypted snapshot. Each vault has a separate master password and recovery key. Set up a recovery key for the recovered vault after unlocking it.
-
 ## 🛠 Installation & Setup
 
 ### 1️⃣ Install Dependencies
