@@ -66,6 +66,8 @@ export default function AddCard() {
       toast.success("Card Added!")
       form.reset()
     } catch {
+          console.error("Add card failed:", Error) // 👈 add this
+
       toast.error("Failed to add card")
     }
   }
