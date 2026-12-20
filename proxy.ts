@@ -10,10 +10,18 @@ export default clerkMiddleware(async (auth, req) => {
   } else {
     await auth.protect()
   }
+}, {
+  // Vercel's shared domain uses the app's own sign-in pages in production.
+  ...(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_live_") && {
+    signInUrl: "/sign-in",
+    signUpUrl: "/sign-up",
+  }),
 })
 
 export const config = {
   matcher: [
+    // Include Clerk's proxied scripts even when their paths end in .js.
+    "/__clerk/:path*",
     // Skip Next.js internals and all static files, unless found in search params
     "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
     // Always run for API routes

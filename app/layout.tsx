@@ -12,7 +12,12 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <ClerkProvider>
+    <ClerkProvider
+      {...(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_live_") && {
+        signInUrl: "/sign-in",
+        signUpUrl: "/sign-up",
+      })}
+    >
       <html lang="en" suppressHydrationWarning>
         <body className="min-h-screen bg-background text-foreground antialiased font-sans">
           <ThemeProvider
