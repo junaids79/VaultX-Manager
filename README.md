@@ -17,9 +17,19 @@ VaultX is a password and card management application built using **Next.js**, **
 
 ## Changing your master password
 
-Sign in to the account that owns your vault, then unlock it with your current master password. If your vault is already open, keep it open. Choose **Change master password**, enter the new password twice, and select **Save new master password**. Wait for confirmation, then lock the vault and check that you can unlock it with the new password.
+Sign in to the account that owns your vault, then unlock it with your current master password. If your vault is already open, keep it open. Choose **Change master password**, enter the new password twice, and select **Save new master password**. Wait for confirmation, then verify the new password in a second tab before closing the original.
 
-VaultX derives a new key in your browser with a fresh salt and saves both encrypted collections together. This leaves your Clerk sign-in unchanged. An existing locked vault requires the current master password. Keep both passwords until you have verified the change, especially if your connection drops during a save.
+VaultX derives a new key in your browser with a fresh salt and saves both encrypted collections together. This leaves your Clerk sign-in unchanged. Keep both passwords until you have verified the change, especially if your connection drops during a save.
+
+## Recovering a forgotten master password
+
+1. While unlocked, choose **Set up recovery key**. Save the whole key in a secure location outside VaultX, confirm your current master password and select **Activate recovery key**.
+2. If you forget your password, sign in to the same account and select **Forgot master password?** below **Unlock**. Enter the saved key and a new password twice, then select **Reset master password**.
+3. Verify your entries in a second tab. Set up a fresh recovery key after every change or reset. Replacing a recovery key also retires the previous one.
+
+The browser uses Web Crypto AES-KW to wrap the vault encryption key. Clerk stores the wrapped key alongside the encrypted entries. The recovery key and master password stay in your browser during the process. Treat the recovery key like a master password. Anyone who has it and access to your account can reset the vault password.
+
+If you have no active recovery key, use **Change master password** in an unlocked session. If every session is locked, Google or email sign-in alone cannot restore encrypted entries. The recovery screen does not erase or replace a locked vault.
 
 ## 🛠 Installation & Setup
 

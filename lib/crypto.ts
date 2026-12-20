@@ -26,9 +26,10 @@ export function generateSalt(): string {
   return bufferToBase64(salt.buffer)
 }
 
-export async function deriveKey(
+async function deriveVaultKey(
   masterPassword: string,
-  saltBase64: string
+  saltBase64: string,
+  extractable: boolean
 ): Promise<CryptoKey> {
   const encoder = new TextEncoder()
   const keyMaterial = await crypto.subtle.importKey(
@@ -48,9 +49,57 @@ export async function deriveKey(
     },
     keyMaterial,
     { name: "AES-GCM", length: 256 },
-    false,
+    extractable,
     ["encrypt", "decrypt"]
   )
+}
+
+export function deriveKey(password: string, salt: string) {
+  return deriveVaultKey(password, salt, false)
+}
+
+// Only a temporary key for recovery enrollment is extractable. The active
+// session key stays non-extractable and the server only receives wrapped bytes.
+export function generateRecoveryCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")
+  return hex.match(/.{8}/g)!.join("-")
+}
+
+function recoveryKey(code: string, usage: "wrapKey" | "unwrapKey") {
+  const hex = code.replace(/[-\s]/g, "")
+  if (!/^[0-9a-f]{64}$/i.test(hex)) return null
+  const bytes = Uint8Array.from(hex.match(/../g)!, pair => parseInt(pair, 16))
+  return crypto.subtle.importKey("raw", bytes, "AES-KW", false, [usage])
+}
+
+export async function wrapVaultKey(password: string, salt: string, code: string) {
+  const wrappingKey = await recoveryKey(code, "wrapKey")
+  if (!wrappingKey) throw new Error("Invalid recovery key")
+  const key = await deriveVaultKey(password, salt, true)
+  return bufferToBase64(await crypto.subtle.wrapKey("raw", key, wrappingKey, "AES-KW"))
+}
+
+export function isWrappedKey(value: unknown): value is string {
+  try {
+    return typeof value === "string" && value.length === 56 && atob(value).length === 40
+  } catch {
+    return false
+  }
+}
+
+export async function unwrapVaultKey(code: string, wrapped: string) {
+  const wrappingKey = await recoveryKey(code, "unwrapKey")
+  if (!wrappingKey || !isWrappedKey(wrapped)) return null
+  try {
+    return await crypto.subtle.unwrapKey(
+      "raw", base64ToBuffer(wrapped), wrappingKey, "AES-KW",
+      { name: "AES-GCM", length: 256 }, false, ["decrypt"]
+    )
+  } catch (error) {
+    if (error instanceof Error && error.name === "OperationError") return null
+    throw error
+  }
 }
 
 export async function encryptData<T>(

@@ -1,7 +1,7 @@
-import { saveVaultData } from "@/actions/action"
+import { saveRecoveryKey, saveVaultData } from "@/actions/action"
 import {
   decryptData, deriveKey, encryptData, generateSalt, parseEncrypted, serializeEncrypted,
-  type EncryptedPayload,
+  unwrapVaultKey, wrapVaultKey, type EncryptedPayload,
 } from "@/lib/crypto"
 import { readCards, readPasswords } from "@/lib/vault-data"
 import type { VaultData, VaultMetadata } from "@/lib/types"
@@ -16,6 +16,12 @@ export interface VaultSession {
 
 export class VaultConflict extends Error {}
 export class VaultCollectionMismatch extends Error {}
+export class RecoveryUnavailable extends Error {}
+export class SamePassword extends Error {}
+
+function withVaultLock<T>(write: () => Promise<T>) {
+  return navigator.locks ? navigator.locks.request("vaultx-save", write) : write()
+}
 
 async function save(data: VaultData, key: CryptoKey, salt: string, revision: string): Promise<VaultSession> {
   const [passwords, cards] = await Promise.all([
@@ -28,9 +34,7 @@ async function save(data: VaultData, key: CryptoKey, salt: string, revision: str
     encryptedCards: serializeEncrypted(cards),
   }, revision)
   // Serialize the read/check/write on the server across tabs of this browser.
-  const result = navigator.locks
-    ? await navigator.locks.request("vaultx-save", write)
-    : await write()
+  const result = await withVaultLock(write)
   if (result.conflict) throw new VaultConflict()
   return { data, key, salt, revision: result.revision, encryptedPasswords: passwords }
 }
@@ -61,6 +65,28 @@ export async function matchesMasterPassword(session: VaultSession, password: str
   return await authenticate(session.encryptedPasswords, candidate) !== authenticationFailed
 }
 
+export async function enrollRecovery(session: VaultSession, password: string, code: string) {
+  if (!await matchesMasterPassword(session, password)) return null
+  const wrapped = await wrapVaultKey(password, session.salt, code)
+  const result = await withVaultLock(() => saveRecoveryKey(wrapped, session.revision))
+  if (result.conflict) throw new VaultConflict()
+  return { ...session, revision: result.revision }
+}
+
+export async function recoverVault(meta: VaultMetadata, code: string, newPassword: string) {
+  if (!meta.wrappedVaultKey) throw new RecoveryUnavailable()
+  // Recovery must never initialize a vault or migrate a partial snapshot.
+  if (!meta.vaultSalt || !meta.encryptedPasswords || !meta.encryptedCards) {
+    throw new Error("Incomplete vault")
+  }
+  const key = await unwrapVaultKey(code, meta.wrappedVaultKey)
+  if (!key) return null
+  const session = await openWithKey(meta, key)
+  if (!session) return null
+  if (await matchesMasterPassword(session, newPassword)) throw new SamePassword()
+  return setMasterPassword(session.data, newPassword, session.revision)
+}
+
 function parsePayload(raw?: string) {
   if (raw === undefined) return null
   const payload = parseEncrypted(raw)
@@ -69,11 +95,15 @@ function parsePayload(raw?: string) {
 }
 
 export async function openVault(meta: VaultMetadata, password: string): Promise<VaultSession | null> {
+  if (!meta.vaultSalt) throw new Error("Incomplete vault")
+  return openWithKey(meta, await deriveKey(password, meta.vaultSalt))
+}
+
+async function openWithKey(meta: VaultMetadata, key: CryptoKey): Promise<VaultSession | null> {
   const salt = meta.vaultSalt
   const passwords = parsePayload(meta.encryptedPasswords)
   const cards = parsePayload(meta.encryptedCards)
   if (!salt || (!passwords && !cards)) throw new Error("Incomplete vault")
-  const key = await deriveKey(password, salt)
 
   // Authenticate every existing collection before migrating or changing anything.
   const [passwordData, cardData] = await Promise.all([

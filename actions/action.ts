@@ -2,7 +2,7 @@
 
 import { createHash } from "node:crypto"
 import { clerkClient, currentUser } from "@clerk/nextjs/server"
-import { isVaultSalt, parseEncrypted } from "@/lib/crypto"
+import { isVaultSalt, isWrappedKey, parseEncrypted } from "@/lib/crypto"
 import { readCards, readPasswords, needsVaultSetup } from "@/lib/vault-data"
 import type { EncryptedVault, VaultMetadata } from "@/lib/types"
 
@@ -12,7 +12,7 @@ function revisionFor(user: { id: string; privateMetadata: Record<string, unknown
   return createHash("sha256")
     .update(JSON.stringify([
       user.id, meta.vaultSalt, meta.encryptedPasswords, meta.encryptedCards,
-      meta.passwords, meta.cards,
+      meta.passwords, meta.cards, meta.wrappedVaultKey,
     ]))
     .digest("hex")
 }
@@ -23,6 +23,7 @@ export async function getVaultMetadata(expectedUserId: string): Promise<VaultMet
 
   const meta = user.privateMetadata
   const result: VaultMetadata = { revision: revisionFor(user) }
+  if (isWrappedKey(meta.wrappedVaultKey)) result.wrappedVaultKey = meta.wrappedVaultKey
   if (!needsVaultSetup(meta)) {
     if (!isVaultSalt(meta.vaultSalt) ||
         (meta.encryptedPasswords == null && meta.encryptedCards == null)) {
@@ -47,6 +48,20 @@ export async function getVaultMetadata(expectedUserId: string): Promise<VaultMet
   return result
 }
 
+export async function saveRecoveryKey(wrappedVaultKey: string, expectedRevision: string) {
+  const user = await currentUser()
+  if (!user) throw new Error("Sign in to set up recovery")
+  if (revisionFor(user) !== expectedRevision) return { conflict: true } as const
+  const meta = user.privateMetadata
+  if (!isWrappedKey(wrappedVaultKey) || !isVaultSalt(meta.vaultSalt) ||
+      !meta.encryptedPasswords || !meta.encryptedCards) throw new Error("Invalid recovery setup")
+  const client = await clerkClient()
+  const updated = await client.users.updateUserMetadata(user.id, {
+    privateMetadata: { wrappedVaultKey },
+  })
+  return { conflict: false, revision: revisionFor(updated) } as const
+}
+
 export async function saveVaultData(data: EncryptedVault, expectedRevision: string) {
   const user = await currentUser()
   if (!user) throw new Error("Sign in to save your vault")
@@ -64,7 +79,11 @@ export async function saveVaultData(data: EncryptedVault, expectedRevision: stri
   const client = await clerkClient()
   const updated = await client.users.updateUserMetadata(user.id, {
     // Clerk merges metadata. Explicit nulls remove the migrated plaintext fields.
-    privateMetadata: { vaultSalt, encryptedPasswords, encryptedCards, passwords: null, cards: null },
+    privateMetadata: {
+      vaultSalt, encryptedPasswords, encryptedCards, passwords: null, cards: null,
+      // Every master password change uses a new salt and retires the old recovery key.
+      ...(vaultSalt !== user.privateMetadata.vaultSalt && { wrappedVaultKey: null }),
+    },
   })
   return { conflict: false, revision: revisionFor(updated) } as const
 }

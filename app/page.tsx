@@ -2,6 +2,7 @@ import VaultContent from "@/components/vault-content"
 import { Metadata } from "next"
 import { currentUser } from "@clerk/nextjs/server"
 import { needsVaultSetup } from "@/lib/vault-data"
+import { isWrappedKey } from "@/lib/crypto"
 import { SignInButton } from "@clerk/nextjs"
 import { Button } from "@/components/ui/button"
 import { Lock, ShieldCheck, KeyRound } from "lucide-react"
@@ -64,7 +65,12 @@ export default async function Home() {
         </div>
       </div>
 
-      <VaultContent key={user.id} userId={user.id} needsSetup={needsVaultSetup(user.privateMetadata)} />
+      <VaultContent
+        key={user.id}
+        userId={user.id}
+        needsSetup={needsVaultSetup(user.privateMetadata)}
+        hasRecovery={isWrappedKey(user.privateMetadata.wrappedVaultKey)}
+      />
     </main>
   )
 }

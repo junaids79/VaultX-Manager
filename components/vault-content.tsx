@@ -12,12 +12,14 @@ import VaultUnlock from "@/components/vault-unlock"
 import { VaultProvider, useVault } from "@/context/vault-context"
 import { computeSecurityScore } from "@/lib/security-score"
 import { Button } from "@/components/ui/button"
-import { CreditCard, KeyRound, Lock, ShieldCheck } from "lucide-react"
+import { CreditCard, KeyRound, Lock, ShieldCheck, LifeBuoy } from "lucide-react"
+import RecoverySetup from "@/components/recovery-setup"
 import { cn } from "@/lib/utils"
 
 interface VaultContentProps {
   userId: string
   needsSetup: boolean
+  hasRecovery?: boolean
 }
 
 function StatCard({
@@ -45,8 +47,8 @@ function StatCard({
 }
 
 function VaultDashboard() {
-  const { isUnlocked, needsSetup, lock, passwords, busy, conflict } = useVault()
-  const [changing, setChanging] = useState(false)
+  const { isUnlocked, needsSetup, hasRecovery, lock, passwords, busy, conflict } = useVault()
+  const [panel, setPanel] = useState<"change" | "recovery" | null>(null)
 
   const security = useMemo(() => computeSecurityScore(passwords), [passwords])
 
@@ -69,12 +71,17 @@ function VaultDashboard() {
           Vault unlocked
         </div>
         <div className="flex flex-wrap gap-2">
-          {!changing && (
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setChanging(true)}>
-              <KeyRound /> Change master password
-            </Button>
+          {!panel && (
+            <>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => setPanel("recovery")}>
+                <LifeBuoy /> {hasRecovery ? "Replace recovery key" : "Set up recovery key"}
+              </Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => setPanel("change")}>
+                <KeyRound /> Change master password
+              </Button>
+            </>
           )}
-          <Button variant="outline" size="sm" onClick={() => { setChanging(false); lock() }}>
+          <Button variant="outline" size="sm" onClick={() => { setPanel(null); lock() }}>
             <Lock /> Lock Vault
           </Button>
         </div>
@@ -84,9 +91,8 @@ function VaultDashboard() {
           Your vault changed elsewhere. Lock and unlock it to load the latest entries before saving.
         </p>
       )}
-      {changing && (
-        <VaultUnlock mode="change" onClose={() => setChanging(false)} />
-      )}
+      {panel === "change" && <VaultUnlock mode="change" onClose={() => setPanel(null)} />}
+      {panel === "recovery" && <RecoverySetup onClose={() => setPanel(null)} />}
 
       <div className="mb-12 grid w-full max-w-6xl grid-cols-1 gap-4 sm:grid-cols-2 animate-in fade-in-0 slide-in-from-bottom-2 duration-500">
         <StatCard icon={<KeyRound className="h-5 w-5" />} label="Saved passwords" value={String(passwords.length)} />
@@ -145,11 +151,11 @@ function VaultDashboard() {
   )
 }
 
-export default function VaultContent({ userId, needsSetup }: VaultContentProps) {
+export default function VaultContent({ userId, needsSetup, hasRecovery }: VaultContentProps) {
   const { userId: activeUserId } = useAuth()
   if (activeUserId !== userId) return null
   return (
-    <VaultProvider key={userId} userId={userId} needsSetup={needsSetup}>
+    <VaultProvider key={userId} userId={userId} needsSetup={needsSetup} hasRecovery={hasRecovery}>
       <VaultDashboard />
     </VaultProvider>
   )

@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { getVaultMetadata } from "@/actions/action"
 import {
-  matchesMasterPassword, openVault, saveChanges, setMasterPassword,
+  enrollRecovery, matchesMasterPassword, openVault, recoverVault, saveChanges, setMasterPassword,
   VaultConflict, type VaultSession,
 } from "@/lib/vault-session"
 import type { CardEntry, PasswordEntry, VaultData } from "@/lib/types"
@@ -11,12 +11,15 @@ import type { CardEntry, PasswordEntry, VaultData } from "@/lib/types"
 interface VaultContextValue extends VaultData {
   isUnlocked: boolean
   needsSetup: boolean
+  hasRecovery: boolean
   busy: boolean
   conflict: boolean
   allTags: string[]
   unlock: (password: string) => Promise<boolean>
   setupVault: (password: string) => Promise<void>
   changeMasterPassword: (password: string) => Promise<boolean>
+  enableRecovery: (password: string, code: string) => Promise<boolean>
+  resetMasterPassword: (code: string, password: string) => Promise<boolean>
   lock: () => void
   addPassword: (entry: PasswordEntry) => Promise<void>
   updatePassword: (index: number, entry: PasswordEntry) => Promise<void>
@@ -42,12 +45,14 @@ function replaceEntry<T>(entries: T[], index: number, entry?: T) {
 interface VaultProviderProps {
   userId: string
   needsSetup: boolean
+  hasRecovery?: boolean
   children: ReactNode
 }
 
-export function VaultProvider({ userId, needsSetup: initialSetup, children }: VaultProviderProps) {
+export function VaultProvider({ userId, needsSetup: initialSetup, hasRecovery: initialRecovery = false, children }: VaultProviderProps) {
   const [session, setSession] = useState<VaultSession | null>(null)
   const [needsSetup, setNeedsSetup] = useState(initialSetup)
+  const [hasRecovery, setHasRecovery] = useState(initialRecovery)
   const [busy, setBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
   const pending = useRef(false)
@@ -81,6 +86,7 @@ export function VaultProvider({ userId, needsSetup: initialSetup, children }: Va
   function unlock(password: string) {
     return run(async () => {
       const meta = await getVaultMetadata(userId)
+      setHasRecovery(Boolean(meta.wrappedVaultKey))
       if (!meta.vaultSalt) {
         setNeedsSetup(true)
         throw new VaultConflict()
@@ -107,7 +113,26 @@ export function VaultProvider({ userId, needsSetup: initialSetup, children }: Va
     return run(async () => {
       if (!session) throw new Error("Unlock your vault first")
       if (await matchesMasterPassword(session, password)) return null
-      return setMasterPassword(session.data, password, session.revision)
+      const next = await setMasterPassword(session.data, password, session.revision)
+      setHasRecovery(false)
+      return next
+    })
+  }
+
+  function enableRecovery(password: string, code: string) {
+    return run(async () => {
+      if (!session) throw new Error("Unlock your vault first")
+      const next = await enrollRecovery(session, password, code)
+      if (next) setHasRecovery(true)
+      return next
+    })
+  }
+
+  function resetMasterPassword(code: string, password: string) {
+    return run(async () => {
+      const next = await recoverVault(await getVaultMetadata(userId), code, password)
+      if (next) setHasRecovery(false)
+      return next
     })
   }
 
@@ -125,8 +150,8 @@ export function VaultProvider({ userId, needsSetup: initialSetup, children }: Va
 
   const value: VaultContextValue = {
     isUnlocked: Boolean(session),
-    needsSetup, busy, conflict, passwords, cards, allTags,
-    unlock, setupVault, changeMasterPassword, lock,
+    needsSetup, hasRecovery, busy, conflict, passwords, cards, allTags,
+    unlock, setupVault, changeMasterPassword, enableRecovery, resetMasterPassword, lock,
     addPassword: (entry) => update({ passwords: [...passwords, entry], cards }),
     updatePassword: (index, entry) => update({ passwords: replaceEntry(passwords, index, entry), cards }),
     deletePassword: (index) => update({ passwords: replaceEntry(passwords, index), cards }),

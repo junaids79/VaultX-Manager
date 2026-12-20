@@ -19,6 +19,7 @@ export interface EncryptedVault {
 
 export interface VaultMetadata extends Partial<EncryptedVault> {
   revision: string
+  wrappedVaultKey?: string
   legacyPasswords?: PasswordEntry[]
   legacyCards?: CardEntry[]
 }

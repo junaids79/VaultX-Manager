@@ -1,10 +1,13 @@
 import { webcrypto } from "node:crypto"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { getVaultMetadata, saveVaultData } from "@/actions/action"
+import { getVaultMetadata, saveRecoveryKey, saveVaultData } from "@/actions/action"
 import VaultContent from "@/components/vault-content"
-import { deriveKey, encryptData, generateSalt, serializeEncrypted } from "@/lib/crypto"
-import { openVault, saveChanges, VaultCollectionMismatch, VaultConflict } from "@/lib/vault-session"
+import { deriveKey, encryptData, generateRecoveryCode, generateSalt, serializeEncrypted } from "@/lib/crypto"
+import {
+  enrollRecovery, openVault, recoverVault, RecoveryUnavailable, saveChanges,
+  VaultCollectionMismatch, VaultConflict,
+} from "@/lib/vault-session"
 import type { EncryptedVault } from "@/lib/types"
 
 const owner = "user_fixture"
@@ -189,7 +192,7 @@ test("an unreadable collection cannot be replaced by setup or partially decrypte
   await screen.findByText("Unlock Vault")
   fill("Master password", first)
   click("Unlock")
-  await screen.findByText(/opened only part/)
+  await screen.findByText(/Only part of this vault/)
   expect(screen.queryByText(login.username)).toBeNull()
   expect(screen.queryByText(card.expiry)).toBeNull()
   expect(mock.update).not.toHaveBeenCalled()
@@ -274,4 +277,119 @@ test("locking while a save is in flight never reopens the vault", async () => {
   await screen.findByRole("button", { name: "Unlock" })
   expect(screen.queryByText("Vault unlocked")).toBeNull()
   await unlock(second)
+})
+
+test("a forgotten password cannot overwrite a vault without a saved recovery key", async () => {
+  await setup()
+  const before = { ...metadata }
+  click("Lock Vault")
+  fill("Master password", "failed attempt")
+  click("Forgot master password?")
+  expect(screen.getByText(/no active recovery key/)).toBeDefined()
+  expect(screen.queryByLabelText("New master password")).toBeNull()
+  click("Back to unlock")
+  expect(screen.getByLabelText<HTMLInputElement>("Master password").value).toBe("")
+  await expect(recoverVault(await getVaultMetadata(owner), generateRecoveryCode(), second))
+    .rejects.toThrow(RecoveryUnavailable)
+  expect(metadata).toEqual(before)
+  expect(mock.update).toHaveBeenCalledTimes(1)
+})
+
+test("recovery keeps the latest passwords and cards and retires the used key", async () => {
+  metadata.passwords = [login]
+  await setup()
+  click("Set up recovery key")
+  const code = screen.getByLabelText<HTMLTextAreaElement>("New recovery key").value
+  expect(code).toMatch(/^[a-f0-9]{8}(-[a-f0-9]{8}){7}$/)
+  fireEvent.click(screen.getByRole("checkbox", { name: /I saved my recovery key/ }))
+  fill("Current master password", second)
+  click("Activate recovery key")
+  await screen.findByText(/still inactive/)
+  expect(metadata.wrappedVaultKey).toBeUndefined()
+  fill("Current master password", first)
+  click("Activate recovery key")
+  await screen.findByRole("button", { name: "Replace recovery key" })
+  expect(metadata.wrappedVaultKey).toBeTruthy()
+  fill("Card Number", card.cardNo)
+  fill("Expiry Date", card.expiry)
+  fill("CVV", card.cvv)
+  click("Save card")
+  await screen.findByText(card.expiry)
+  const before = { ...metadata }
+  click("Lock Vault")
+  click("Forgot master password?")
+  fill("Recovery key", generateRecoveryCode())
+  newPassword(second)
+  click("Reset master password")
+  await screen.findByText(/didn’t open/)
+  fill("Recovery key", code.toUpperCase().replaceAll("-", " "))
+  newPassword(first)
+  click("Reset master password")
+  await screen.findByText(/Choose a different master password/)
+  expect(metadata).toEqual(before)
+  newPassword(second)
+  click("Reset master password")
+  await screen.findByText("Vault unlocked")
+  expect(metadata.wrappedVaultKey).toBeUndefined()
+  expect(metadata.vaultSalt).not.toBe(before.vaultSalt)
+  const current = await getVaultMetadata(owner)
+  expect(await openVault(current, first)).toBeNull()
+  await expect(recoverVault(current, code, first)).rejects.toThrow(RecoveryUnavailable)
+  click("Lock Vault")
+  await unlock(second)
+  expect(screen.getByText(login.username)).toBeDefined()
+  expect(screen.getByText(card.expiry)).toBeDefined()
+  for (const secret of [code, first, second, card.cardNo, login.password]) {
+    expect(JSON.stringify(mock.update.mock.calls)).not.toContain(secret)
+  }
+})
+
+test("recovery rejects stale snapshots, incomplete data and another account", async () => {
+  await setup()
+  const initial = await getVaultMetadata(owner)
+  const session = await openVault(initial, first)
+  if (!session) throw new Error("Missing session")
+  const code = generateRecoveryCode()
+  const enrolled = await enrollRecovery(session, first, code)
+  if (!enrolled) throw new Error("Enrollment failed")
+  const previous = await getVaultMetadata(owner)
+  const replacement = generateRecoveryCode()
+  await enrollRecovery(enrolled, first, replacement)
+  const current = await getVaultMetadata(owner)
+  const before = { ...metadata }
+  expect(await recoverVault(current, code, second)).toBeNull()
+  await expect(recoverVault(previous, code, second)).rejects.toThrow(VaultConflict)
+  await expect(recoverVault({ ...current, encryptedCards: undefined }, replacement, second))
+    .rejects.toThrow("Incomplete")
+  await expect(saveRecoveryKey("invalid", current.revision)).rejects.toThrow("Invalid")
+  mock.user.mockResolvedValueOnce({ id: "someone_else", privateMetadata: metadata })
+  expect(await saveRecoveryKey(current.wrappedVaultKey!, current.revision)).toEqual({ conflict: true })
+  mock.update.mockRejectedValueOnce(new Error("offline"))
+  await expect(recoverVault(current, replacement, second)).rejects.toThrow("offline")
+  expect(metadata).toEqual(before)
+  expect(await openVault(current, first)).toBeTruthy()
+  click("Change master password")
+  newPassword(second)
+  click("Save new master password")
+  await screen.findByText(/vault changed elsewhere/i)
+  expect(metadata).toEqual(before)
+})
+
+test("changing a known master password retires recovery without removing entries", async () => {
+  metadata.passwords = [login]
+  await setup()
+  click("Set up recovery key")
+  fireEvent.click(screen.getByRole("checkbox", { name: /I saved my recovery key/ }))
+  fill("Current master password", first)
+  click("Activate recovery key")
+  await screen.findByRole("button", { name: "Replace recovery key" })
+  click("Change master password")
+  expect(screen.getByText(/disables your current recovery key/)).toBeDefined()
+  newPassword(second)
+  click("Save new master password")
+  await screen.findByRole("button", { name: "Set up recovery key" })
+  expect(metadata.wrappedVaultKey).toBeUndefined()
+  click("Lock Vault")
+  await unlock(second)
+  expect(screen.getByText(login.username)).toBeDefined()
 })
