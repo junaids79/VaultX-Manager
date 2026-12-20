@@ -15,6 +15,7 @@ export interface VaultSession {
 }
 
 export class VaultConflict extends Error {}
+export class VaultCollectionMismatch extends Error {}
 
 async function save(data: VaultData, key: CryptoKey, salt: string, revision: string): Promise<VaultSession> {
   const [passwords, cards] = await Promise.all([
@@ -44,15 +45,20 @@ export async function setMasterPassword(data: VaultData, password: string, revis
   return save(data, await deriveKey(password, salt), salt, revision)
 }
 
-export async function matchesMasterPassword(session: VaultSession, password: string) {
-  const candidate = await deriveKey(password, session.salt)
+const authenticationFailed = Symbol("authentication failed")
+
+async function authenticate(payload: EncryptedPayload, key: CryptoKey) {
   try {
-    await decryptData(session.encryptedPasswords, candidate)
-    return true
+    return await decryptData<unknown>(payload, key)
   } catch (error) {
-    if (error instanceof Error && error.name === "OperationError") return false
+    if (error instanceof Error && error.name === "OperationError") return authenticationFailed
     throw error
   }
+}
+
+export async function matchesMasterPassword(session: VaultSession, password: string) {
+  const candidate = await deriveKey(password, session.salt)
+  return await authenticate(session.encryptedPasswords, candidate) !== authenticationFailed
 }
 
 function parsePayload(raw?: string) {
@@ -70,19 +76,19 @@ export async function openVault(meta: VaultMetadata, password: string): Promise<
   const key = await deriveKey(password, salt)
 
   // Authenticate every existing collection before migrating or changing anything.
-  let data: VaultData
-  try {
-    data = {
-      passwords: passwords
-        ? readPasswords(await decryptData(passwords, key))
-        : meta.legacyPasswords ?? [],
-      cards: cards
-        ? readCards(await decryptData(cards, key))
-        : meta.legacyCards ?? [],
-    }
-  } catch (error) {
-    if (error instanceof Error && error.name === "OperationError") return null
-    throw error
+  const [passwordData, cardData] = await Promise.all([
+    passwords ? authenticate(passwords, key) : meta.legacyPasswords ?? [],
+    cards ? authenticate(cards, key) : meta.legacyCards ?? [],
+  ])
+  const passwordsFailed = passwordData === authenticationFailed
+  const cardsFailed = cardData === authenticationFailed
+  if (passwords && cards && passwordsFailed !== cardsFailed) {
+    throw new VaultCollectionMismatch()
+  }
+  if (passwordsFailed || cardsFailed) return null
+  const data: VaultData = {
+    passwords: readPasswords(passwordData),
+    cards: readCards(cardData),
   }
 
   if (!passwords || !cards) return save(data, key, salt, meta.revision)

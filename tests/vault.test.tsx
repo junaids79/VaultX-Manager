@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { getVaultMetadata, saveVaultData } from "@/actions/action"
 import VaultContent from "@/components/vault-content"
 import { deriveKey, encryptData, generateSalt, serializeEncrypted } from "@/lib/crypto"
-import { openVault, saveChanges, VaultConflict } from "@/lib/vault-session"
+import { openVault, saveChanges, VaultCollectionMismatch, VaultConflict } from "@/lib/vault-session"
 import type { EncryptedVault } from "@/lib/types"
 
 const owner = "user_fixture"
@@ -114,6 +114,29 @@ test("setup, live edits, rotation and re-lock keep both collections with the new
   expect(session?.data).toEqual({ cards: [card], passwords: [login] })
 })
 
+test("unlock uses the visible field after a silent autofill and a Clerk account migration", async () => {
+  const salt = generateSalt()
+  const password = "  fixture master password  "
+  const key = await deriveKey(password, salt)
+  metadata.vaultSalt = salt
+  metadata.encryptedPasswords = serializeEncrypted(await encryptData([login], key))
+  metadata.encryptedCards = serializeEncrypted(await encryptData([card], key))
+  const original = await getVaultMetadata(owner)
+  const migrated = "user_production_fixture"
+  mock.auth.mockReturnValue({ userId: migrated })
+  mock.user.mockResolvedValue({ id: migrated, privateMetadata: { ...metadata } })
+  expect((await getVaultMetadata(migrated)).revision).not.toBe(original.revision)
+  render(<VaultContent userId={migrated} needsSetup={false} />)
+  fill("Master password", "stale sign-in value")
+  // A browser can replace the field without firing a React change event.
+  const input = screen.getByLabelText<HTMLInputElement>("Master password")
+  input.value = password
+  click("Unlock")
+  await screen.findByText(login.username)
+  expect(screen.getByText(card.expiry)).toBeDefined()
+  expect(mock.update).not.toHaveBeenCalled()
+})
+
 test("a failed rotation preserves the old key and does not commit the proposed password", async () => {
   metadata.passwords = [login]
   await setup()
@@ -157,11 +180,18 @@ test("an unreadable collection cannot be replaced by setup or partially decrypte
   await expect(getVaultMetadata(owner)).rejects.toThrow("Incomplete")
   metadata.vaultSalt = salt
   const meta = await getVaultMetadata(owner)
-  expect(await openVault(meta, first)).toBeNull()
+  await expect(openVault(meta, first)).rejects.toThrow(VaultCollectionMismatch)
+  await expect(openVault(meta, second)).rejects.toThrow(VaultCollectionMismatch)
+  expect(await openVault(meta, "unrelated fixture")).toBeNull()
   render(<VaultContent userId={owner} needsSetup />)
   newPassword(second)
   click("Create Vault")
   await screen.findByText("Unlock Vault")
+  fill("Master password", first)
+  click("Unlock")
+  await screen.findByText(/opened only part/)
+  expect(screen.queryByText(login.username)).toBeNull()
+  expect(screen.queryByText(card.expiry)).toBeNull()
   expect(mock.update).not.toHaveBeenCalled()
 })
 

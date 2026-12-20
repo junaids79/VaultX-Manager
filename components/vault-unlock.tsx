@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { KeyRound, Lock, ShieldCheck } from "lucide-react"
 import toast from "react-hot-toast"
 import { Button } from "@/components/ui/button"
@@ -8,11 +8,12 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import PasswordInput from "@/components/password-input"
 import { useVault } from "@/context/vault-context"
+import { VaultCollectionMismatch } from "@/lib/vault-session"
 
 const modes = {
   unlock: {
     title: "Unlock Vault",
-    description: "Enter your master password to view your entries or change your master password.",
+    description: "Enter the master password you used for this vault. Signing in with Google or changing your sign-in password leaves it unchanged.",
     button: "Unlock",
     success: "Vault unlocked",
     icon: Lock,
@@ -40,8 +41,8 @@ interface VaultUnlockProps {
 
 export default function VaultUnlock({ mode, onClose }: VaultUnlockProps) {
   const { unlock, setupVault, changeMasterPassword, busy, conflict } = useVault()
-  const [password, setPassword] = useState("")
-  const [confirm, setConfirm] = useState("")
+  const masterInput = useRef<HTMLInputElement>(null)
+  const confirmInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState("")
   const creating = mode !== "unlock"
   const { title, description, button, success, icon: Icon } = modes[mode]
@@ -49,9 +50,12 @@ export default function VaultUnlock({ mode, onClose }: VaultUnlockProps) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
+    // Autofill can change the DOM without sending a React change event.
+    const password = masterInput.current?.value
+    if (!password) return
     setError("")
     if (creating && password.length < 8) return setError("Use at least 8 characters.")
-    if (creating && password !== confirm) return setError("Passwords do not match.")
+    if (creating && password !== confirmInput.current?.value) return setError("Passwords do not match.")
     try {
       if (mode === "setup") {
         await setupVault(password)
@@ -60,14 +64,16 @@ export default function VaultUnlock({ mode, onClose }: VaultUnlockProps) {
           return setError("Choose a different master password.")
         }
       } else if (!await unlock(password)) {
-        return setError("Could not decrypt the vault. Check your master password.")
+        return setError("Could not decrypt the vault. Check autofill, capitals and spaces. No entries were changed.")
       }
-      setPassword("")
-      setConfirm("")
+      if (masterInput.current) masterInput.current.value = ""
+      if (confirmInput.current) confirmInput.current.value = ""
       toast.success(success)
       onClose?.()
-    } catch {
-      if (mode === "change") {
+    } catch (cause) {
+      if (cause instanceof VaultCollectionMismatch) {
+        setError("Your master password opened only part of this vault. The vault stayed locked and no entries were changed. Keep any other unlocked tab open.")
+      } else if (mode === "change") {
         setError("Could not confirm the save. Keep both passwords until you can verify the change.")
       } else {
         setError("Could not open your vault. Check your connection and sign-in, then try again.")
@@ -90,9 +96,10 @@ export default function VaultUnlock({ mode, onClose }: VaultUnlockProps) {
             <Label htmlFor="master-password">{creating ? "New master password" : "Master password"}</Label>
             <PasswordInput
               id="master-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={creating ? "new-password" : "current-password"}
+              ref={masterInput}
+              autoComplete={creating ? "new-password" : "off"}
+              autoCapitalize="none"
+              spellCheck={false}
               disabled={busy}
               required
             />
@@ -102,9 +109,10 @@ export default function VaultUnlock({ mode, onClose }: VaultUnlockProps) {
               <Label htmlFor="confirm-password">Confirm master password</Label>
               <PasswordInput
                 id="confirm-password"
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
+                ref={confirmInput}
                 autoComplete="new-password"
+                autoCapitalize="none"
+                spellCheck={false}
                 disabled={busy}
                 required
               />
