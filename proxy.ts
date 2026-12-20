@@ -16,6 +16,10 @@ export default clerkMiddleware(async (auth, req) => {
     signInUrl: "/sign-in",
     signUpUrl: "/sign-up",
   }),
+
+  frontendApiProxy: {
+    enabled: true,
+  },
 })
 
 export const config = {
