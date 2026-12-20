@@ -16,6 +16,7 @@ export default function RootLayout({
       {...(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_live_") && {
         signInUrl: "/sign-in",
         signUpUrl: "/sign-up",
+        proxyUrl: process.env.NEXT_PUBLIC_CLERK_PROXY_URL,
       })}
     >
       <html lang="en" suppressHydrationWarning>

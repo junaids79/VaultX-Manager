@@ -15,17 +15,15 @@ export default clerkMiddleware(async (auth, req) => {
   ...(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_live_") && {
     signInUrl: "/sign-in",
     signUpUrl: "/sign-up",
+    // An explicit proxy URL disables Clerk's automatic proxy detection.
+    frontendApiProxy: { enabled: true },
   }),
-
-  frontendApiProxy: {
-    enabled: true,
-  },
 })
 
 export const config = {
   matcher: [
-    // Include Clerk proxy requests
-    "/__clerk/(.*)",
+    // Match the verification endpoint and Clerk scripts even when they end in .js.
+    "/__clerk/:path*",
 
     // Skip Next.js internals and static files
     "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
